@@ -1,7 +1,11 @@
 import torch
 import torch.nn as nn
 from src.model.config import ModelConfig
-from src.model.attention import MultiHeadAttention, AttentionResidual
+from src.model.attention import (
+    MultiHeadAttention,
+    AnchorSparseAttention,
+    AttentionResidual,
+)
 
 
 class FeedForward(nn.Module):
@@ -26,7 +30,16 @@ class TransformerBlock(nn.Module):
         self.use_attn_res = cfg.use_attn_res
 
         self.ln1 = nn.LayerNorm(cfg.d_model)
-        self.attn = MultiHeadAttention(cfg.d_model, cfg.n_heads, cfg.dropout)
+        self.use_sparse_attn = cfg.use_anchor_sparse_attn
+        if self.use_sparse_attn:
+            self.attn = AnchorSparseAttention(
+                cfg.d_model, cfg.n_heads,
+                window=cfg.sparse_attn_window,
+                n_anchors=cfg.sparse_attn_n_anchors,
+                dropout=cfg.dropout,
+            )
+        else:
+            self.attn = MultiHeadAttention(cfg.d_model, cfg.n_heads, cfg.dropout)
         self.ln2 = nn.LayerNorm(cfg.d_model)
         self.ff = FeedForward(cfg.d_model, cfg.d_ff, cfg.dropout)
 
@@ -39,7 +52,10 @@ class TransformerBlock(nn.Module):
         self, x: torch.Tensor, layer_outputs: list[torch.Tensor]
     ) -> torch.Tensor:
         normed = self.ln1(x)
-        attn_out = self.attn(normed, normed, normed, causal=True)
+        if self.use_sparse_attn:
+            attn_out = self.attn(normed)
+        else:
+            attn_out = self.attn(normed, normed, normed, causal=True)
 
         if self.use_attn_res:
             x = self.attn_res(attn_out, layer_outputs)

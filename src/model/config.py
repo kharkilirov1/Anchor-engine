@@ -15,6 +15,11 @@ class ModelConfig:
     # Attention Residuals
     use_attn_res: bool = True
 
+    # Anchor sparse attention (SubQ/SSA-style, subquadratic)
+    use_anchor_sparse_attn: bool = False
+    sparse_attn_window: int = 32
+    sparse_attn_n_anchors: int = 16
+
     # Branching
     use_branches: bool = True
     n_branches: int = 2
