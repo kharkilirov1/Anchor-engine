@@ -4,6 +4,7 @@ from src.model.config import ModelConfig
 from src.model.attention import (
     MultiHeadAttention,
     AnchorSparseAttention,
+    SpanAnchorAttention,
     AttentionResidual,
 )
 
@@ -31,7 +32,19 @@ class TransformerBlock(nn.Module):
 
         self.ln1 = nn.LayerNorm(cfg.d_model)
         self.use_sparse_attn = cfg.use_anchor_sparse_attn
-        if self.use_sparse_attn:
+        self.use_span_attn = cfg.use_span_anchor_attn
+        self.last_landmarks: torch.Tensor | None = None
+        if self.use_span_attn:
+            self.attn = SpanAnchorAttention(
+                cfg.d_model, cfg.n_heads,
+                window=cfg.span_attn_window,
+                block=cfg.span_attn_block,
+                topk=cfg.span_attn_topk,
+                landmark_depth_residual=cfg.span_landmark_depth_residual,
+                learnable_selection=cfg.span_learnable_selection,
+                dropout=cfg.dropout,
+            )
+        elif self.use_sparse_attn:
             self.attn = AnchorSparseAttention(
                 cfg.d_model, cfg.n_heads,
                 window=cfg.sparse_attn_window,
@@ -49,10 +62,15 @@ class TransformerBlock(nn.Module):
             self.ln_res = nn.LayerNorm(cfg.d_model)
 
     def forward(
-        self, x: torch.Tensor, layer_outputs: list[torch.Tensor]
+        self,
+        x: torch.Tensor,
+        layer_outputs: list[torch.Tensor],
+        span_landmarks: list[torch.Tensor] | None = None,
     ) -> torch.Tensor:
         normed = self.ln1(x)
-        if self.use_sparse_attn:
+        if self.use_span_attn:
+            attn_out, self.last_landmarks = self.attn(normed, span_landmarks)
+        elif self.use_sparse_attn:
             attn_out = self.attn(normed)
         else:
             attn_out = self.attn(normed, normed, normed, causal=True)
@@ -86,8 +104,13 @@ class Backbone(nn.Module):
         x = self.drop(self.tok_emb(input_ids) + self.pos_emb(pos))
 
         layer_outputs = [x]
+        span_landmarks: list[torch.Tensor] = []
         for block in self.blocks:
-            x = block(x, layer_outputs)
+            if block.use_span_attn:
+                x = block(x, layer_outputs, span_landmarks)
+                span_landmarks.append(block.last_landmarks)
+            else:
+                x = block(x, layer_outputs)
             layer_outputs.append(x)
 
         hidden = self.ln_final(x)

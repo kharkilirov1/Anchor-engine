@@ -20,6 +20,14 @@ class ModelConfig:
     sparse_attn_window: int = 32
     sparse_attn_n_anchors: int = 16
 
+    # Span-anchor attention (formal spec: spans + landmarks + depth residual)
+    use_span_anchor_attn: bool = False
+    span_attn_window: int = 32
+    span_attn_block: int = 8
+    span_attn_topk: int = 4
+    span_landmark_depth_residual: bool = False
+    span_learnable_selection: bool = False
+
     # Branching
     use_branches: bool = True
     n_branches: int = 2
